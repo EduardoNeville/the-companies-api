@@ -28,7 +28,8 @@ Contract check: start the server (`PORT=8080 node server.mjs`) and hit
   `query`, and the compatibility `api_key` field, which must stay ignored).
 - the HTTP envelope: `{ok:true,endpoint,data}` / `{ok:false,error:{code,message}}`,
   routes `/health`, `/openapi.json`, `/v1/run`, and the status map
-  (`invalid_input` 400, `not_found` 404, `rate_limited` 429, upstream 502).
+  (`invalid_input` 400, `unknown_endpoint`/`not_found` 404, `rate_limited` 429,
+  upstream 502).
 - the no-key / no-payment rule, robots.txt compliance, the descriptive
   `OpenoidBot/0.1` User-Agent, bounded caches and the SSRF guard that refuses
   private and link-local addresses.

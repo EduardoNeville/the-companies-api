@@ -30,8 +30,8 @@ curl -s -X POST http://127.0.0.1:8787/v1/run \
 
 Success is `{ "ok": true, "endpoint": "<id>", "data": { ... } }`. Failure is
 `{ "ok": false, "error": { "code", "message" } }` with `400` for
-`invalid_input`/`unknown_endpoint`, `404` for an unknown endpoint or route, `429`
-for `rate_limited`, `502` for upstream failures. `GET /health` returns
+`invalid_input`/`invalid_json`, `404` for `unknown_endpoint`/`not_found`, `413`
+for `payload_too_large`, `429` for `rate_limited`, `502` for upstream failures. `GET /health` returns
 `{ ok, service, endpoints }`; `GET /openapi.json` returns OpenAPI 3.0.3 with one
 schema per endpoint and an `x-endpoints` array.
 

@@ -31,7 +31,7 @@ Brief v1, 2026-12-15. Hosted service `the-companies-api` on phalanx, registered 
 - `GET /health` → `{"ok":true,"service":"the-companies-api","endpoints":6}` (note `service`, not `provider`)
 - `GET /openapi.json` → OpenAPI 3.0.3 with per-endpoint schemas in `components.schemas` and an `x-endpoints` block
 - `POST /v1/run` `{"endpoint":"<id>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; body limit 64 KB
-- no server-side schema pass: each handler validates its own input and throws `ToolError`; status map: 400 `invalid_input`/`unknown_endpoint`/`invalid_json`, 404 `not_found`, 413 `payload_too_large`, 429 `rate_limited`, 502 other upstream failures
+- no server-side schema pass: each handler validates its own input and throws `ToolError`; status map: 400 `invalid_input`/`invalid_json`, 404 `unknown_endpoint`/`not_found`, 413 `payload_too_large`, 429 `rate_limited`, 502 other upstream failures
 - upstream timeouts: default fetch 12 s, enrichment homepage 15 s, Wikidata SPARQL 25–30 s; response cap 2 MB (enrichment homepage 1.5 MB)
 - bounded caches (LRU, single-flight coalesced): search 10 min / 100 entries; enrichment, context and industries 1 h / 100–500 entries; email patterns 6 h / 500 entries
 - SSRF guard refuses private and link-local addresses
