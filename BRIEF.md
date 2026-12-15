@@ -1,198 +1,65 @@
-# The Companies API (`the-companies-api`) — reverse-engineering brief
+# the-companies-api — hosted server brief
 
-Generated 2026-12-14 from `~/projects/openoid/data/catalog.json` and
-`data/harvest/details.jsonl`. Everything below was measured from this host; re-verify before trusting it.
+Brief v1, 2026-12-15. Hosted service `the-companies-api` on phalanx, registered at `https://gateway.openoid.eduardoneville.com` as provider `the-companies-api`. Keyless.
 
-## What the paid listing sells
+## Identity
+- provider id: `the-companies-api`
+- directory: `~/projects/openoid-servers/the-companies-api`
+- display name: The Companies API
+- replaces: the paid `the-companies-api` catalog listing (6 endpoints, $0.01/call, x402)
+- category: `company-enrichment`
 
-Firmographic company data from The Companies API, including domain enrichment, company search, industries and email patterns.
+## Agent metadata
+- keywords: company search, company enrichment, firmographic data, domain lookup, company profile, email patterns, company email format, industry list, business directory, company count, lead enrichment, domain registration, business lookup, companies
+- aliases: companies api, firmographics, company data, domain enrichment, email finder
+- not_for: no real revenue, headcount, funding or monthly-visitor data; search is a Wikidata business pool, not the origin's 15.5M-company index; email pattern usage percentages only for free-tier domains; no stock prices or people search; the `api_key` field is accepted and ignored
 
-- catalog: **6 endpoints**, `access: x402`, billed x402 on eip155:8453, eip155:143
-- price range: 0.01 – 0.01 USD per call
-- the marketplace documents it at `https://parse.bot/marketplace/thecompaniesapi-com-api` — a generated scraper page, not an API
+## Endpoints
+6 endpoints, canonical ids `the_companies_api--<operation>` (for example `the_companies_api--search_companies`; the gateway slug replaces `-` with `_`). The raw repo ids (`the-companies-api--~<operation>`) are aliases accepted by the gateway; this server's own `/v1/run` takes the repo id. Table generated from `handler.mjs` (descriptions truncated to one line):
 
-## The origin
-
-- base URLs: `https://www.thecompaniesapi.com`
-- wall: none — robots allows *, data route unknown
-
-| url | measured 2026-12-14 | note |
+| canonical id | name | one-line |
 |---|---|---|
-| `https://www.thecompaniesapi.com/` | 200 text/html 814807B | marketing site; the data route is under /api/v1/* but was not found |
-| `https://www.thecompaniesapi.com/robots.txt` | 200 text/plain cloudflare | user-agent * with zero disallows |
-| `https://www.thecompaniesapi.com/api/v1/companies/search?query=stripe` | 404 text/html | route guess missed |
+| `the_companies_api--count_companies` | Count companies | Count total companies in the database, optionally filtered by a query |
+| `the_companies_api--enrich_company_from_domain` | Enrich company from domain | Enrich a company profile using its domain name |
+| `the_companies_api--fetch_company_context` | Get company context | Fetch AI-generated company context and insights including ideated content, sources, and full company data |
+| `the_companies_api--find_company_email_patterns` | Find company email patterns | Find email patterns for a company showing the most common email format structures (e.g. firstname.lastname@company.com) |
+| `the_companies_api--search_companies` | Search companies | Search for companies using keywords |
+| `the_companies_api--search_industries` | Search industries | Search for industries in the database |
 
-## What the workspace already verified
+## Runtime contract
+- `PORT` env (server defaults to 8787; the container sets 8080), `HOST` env (defaults to `0.0.0.0`)
+- `GET /health` → `{"ok":true,"service":"the-companies-api","endpoints":6}` (note `service`, not `provider`)
+- `GET /openapi.json` → OpenAPI 3.0.3 with per-endpoint schemas in `components.schemas` and an `x-endpoints` block
+- `POST /v1/run` `{"endpoint":"<id>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; body limit 64 KB
+- no server-side schema pass: each handler validates its own input and throws `ToolError`; status map: 400 `invalid_input`/`unknown_endpoint`/`invalid_json`, 404 `not_found`, 413 `payload_too_large`, 429 `rate_limited`, 502 other upstream failures
+- upstream timeouts: default fetch 12 s, enrichment homepage 15 s, Wikidata SPARQL 25–30 s; response cap 2 MB (enrichment homepage 1.5 MB)
+- bounded caches (LRU, single-flight coalesced): search 10 min / 100 entries; enrichment, context and industries 1 h / 100–500 entries; email patterns 6 h / 500 entries
+- SSRF guard refuses private and link-local addresses
 
-- verdict: **keyless** — company_search, company_enrich_from_domain, count_companies, email_patterns, industry_search
+## Upstream
+- `api.thecompaniesapi.com` — `/v1/companies/count` and `/v1/companies/<domain>/email-patterns` answer anonymously; the rest of the paid API is key-gated
+- `query.wikidata.org/sparql` — company search (instances of `Q4830453`) and industry list (`Q268592`, counts from `P452`)
+- `https://<domain>/` (LD+JSON, meta tags, links, mailto), `https://rdap.org/domain/<domain>`, `https://r.jina.ai/https://<domain>/` fallback, `https://en.wikipedia.org/api/rest_v1/page/summary/<name>`, `https://cloudflare-dns.com/dns-query` for MX
+- User-Agent: `OpenoidBot/0.1 (+https://openoid.eduardoneville.com)`; max two upstream requests per handler call (some fallback paths make more)
+- robots.txt: `thecompaniesapi.com` allows `*` with zero disallows; Wikidata/Cloudflare/Wikipedia are public API endpoints; no CAPTCHA, stealth browser, proxy rotation or forged sessions
+- quirks: `search_companies` accepts the catalog filter shape or the origin's `{attribute,operator,sign,values[]}` shape; only the origin's free-tier domains return real usage percentages, others get `patterns: []` plus real DNS `mail_provider`/`mx`
 
-- `keyless` OpenAlex Institutions — https://api.openalex.org/institutions?search={query} (200, 548221B) Academic institutions search. Keyless.
-- `keyless` Wikidata SPARQL (company search) — https://query.wikidata.org/sparql?query=SELECT%20?item%20?label%20WHERE%20{?item%20wdt:P31%20wd:Q4830453%3B%20rdfs:label%20?label.%20FILTER(CONTAINS(LCASE(?label),%20%22{query}%22))}%20LIMIT%2010 (200, 1024B) SPARQL endpoint for company search. Keyless.
-- `keyless` RDAP Domain Lookup — https://rdap.org/domain/{domain} (200, 2440B) Domain registration data (registrar, dates, nameservers). Follows redirect. Keyless.
-- `keyless` crt.sh Certificate Transparency — https://crt.sh/?q={domain}&output=json (200, 499539B) SSL certificates for domain; reveals subdomains. Keyless.
+## Secrets
+None. The `api_key` input field is accepted for catalog compatibility and ignored.
 
-## The specification you must reproduce
+## Hosting
+- compose service `the-companies-api` in `~/projects/openoid-gateway/deploy/docker-compose.yml`, internal port 8080, healthcheck `/health`
+- image `ghcr.io/eduardoneville/openoid-servers:${OPENOID_GW_TAG:-latest}` (one image for all 14 servers, `deploy/Dockerfile.servers`); limits 192 MB / 0.5 CPU; `restart: unless-stopped`
+- gateway route `https://gateway.openoid.eduardoneville.com` provider `the-companies-api`; registry entry generated from `handler.mjs` by `node scripts/build-registry.mjs` in `~/projects/openoid-gateway`
+- deploy: push `openoid-gateway` `main` (CI rebuilds both images and runs `docker compose up -d --wait`); recreate the backend after a submodule bump
 
-### `the-companies-api--~count_companies`
-- **Count companies** — `GET /count_companies`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Count total companies in the database, optionally filtered by a query. Free endpoint. Returns the total count without an API key.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "api_key": {
-    "description": "API key for authentication.",
-    "type": "string"
-   },
-   "query": {
-    "description": "Filter query as a JSON array string. Pass '[]' or omit for unfiltered count.",
-    "type": "string"
-   }
-  }
- }
-}
-```
-### `the-companies-api--~enrich_company_from_domain`
-- **Enrich company from domain** — `GET /enrich_company_from_domain`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Enrich a company profile using its domain name. Returns 300+ data points including company details, socials, finances, locations, and descriptions. Works without an API key for select free-tier domains (e.g. microsoft.com); other domains require a valid API key passed via the api_key parameter.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "api_key": {
-    "description": "API key for authentication. Required for domains not in the free tier.",
-    "type": "string"
-   },
-   "domain": {
-    "description": "Company domain (e.g. microsoft.com).",
-    "type": "string"
-   }
-  },
-  "required": [
-   "domain"
-  ]
- }
-}
-```
-### `the-companies-api--~fetch_company_context`
-- **Get company context** — `GET /fetch_company_context`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Fetch AI-generated company context and insights including ideated content, sources, and full company data. Ideated content covers about, customers, features, pricing, technologies, and more. Works without an API key for select free-tier domains (e.g. microsoft.com); other domains require a valid API key.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "api_key": {
-    "description": "API key for authentication. Required for domains not in the free tier.",
-    "type": "string"
-   },
-   "domain": {
-    "description": "Company domain (e.g. microsoft.com).",
-    "type": "string"
-   }
-  },
-  "required": [
-   "domain"
-  ]
- }
-}
-```
-### `the-companies-api--~find_company_email_patterns`
-- **Find company email patterns** — `GET /find_company_email_patterns`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Find email patterns for a company showing the most common email format structures (e.g. firstname.lastname@company.com). Patterns use bracket notation: [F]=first name, [L]=last name, [F1]=first initial, [L1]=last initial. Works without an API key for select free-tier domains (e.g. microsoft.com); other domains require a valid API key.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "api_key": {
-    "description": "API key for authentication. Required for domains not in the free tier.",
-    "type": "string"
-   },
-   "domain": {
-    "description": "Company domain (e.g. microsoft.com).",
-    "type": "string"
-   }
-  },
-  "required": [
-   "domain"
-  ]
- }
-}
-```
-### `the-companies-api--~search_companies`
-- **Search companies** — `GET /search_companies`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Search for companies using keywords. Returns paginated results with simplified company data including name, domain, industry, and logo. Free endpoint that does not require an API key. Supports keyword search against company names/domains and structured filter queries.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "search": {
-    "description": "Search keyword to match against company names and domains.",
-    "type": "string"
-   },
-   "size": {
-    "description": "Number of results per page.",
-    "type": "integer"
-   },
-   "api_key": {
-    "description": "API key for authentication.",
-    "type": "string"
-   },
-   "query": {
-    "description": "Filter query as a JSON array string (e.g. '[{\"attribute\":\"industry\",\"operator\":\"=\",\"value\":\"software-development\"}]').",
-    "type": "string"
-   },
-   "page": {
-    "description": "Page number for pagination.",
-    "type": "integer"
-   }
-  }
- }
-}
-```
-### `the-companies-api--~search_industries`
-- **Search industries** — `GET /search_industries`
-- price: $0.0100 (fixed), category `company-enrichment`, tags `lead-generation`
-- Search for industries in the database. Returns industry labels and their company counts, useful for discovering industry keys to use as filters in search_companies. Each result includes a slug value suitable for use in structured filter queries.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "search": {
-    "description": "Search keyword to filter industries.",
-    "type": "string"
-   },
-   "size": {
-    "description": "Requested results per page. The API may return a different perPage value.",
-    "type": "integer"
-   },
-   "page": {
-    "description": "Page number for pagination.",
-    "type": "integer"
-   }
-  }
- }
-}
-```
+## Verification
+- `node test/smoke.mjs` → live origin, prints `7 ok` (~7 s); `node test/cache.mjs` → offline, prints `cache ok`
+- contract check (after `PORT=8080 node server.mjs`):
+  - `curl -s localhost:8080/health` → `{"ok":true,"service":"the-companies-api","endpoints":6}`
+  - `curl -s localhost:8080/openapi.json` → OpenAPI document naming all 6 ids
+  - `curl -s -X POST localhost:8080/v1/run -H 'content-type: application/json' -d '{"endpoint":"the-companies-api--~count_companies","input":{}}'` → `{"ok":true,...}`
+- both pass before the gateway registers it
+
+## Pointers
+`UPSTREAM.md` (reverse-engineering brief, input specs), `README.md` (run it, measured gaps vs paid), `AGENTS.md` (rules for editing this repo).
