@@ -1,0 +1,111 @@
+// Offline check for the SSRF guard in lib/http.mjs: stubbed dns.lookup, no network.
+import assert from 'node:assert/strict';
+import dns from 'node:dns/promises';
+import https from 'node:https';
+import { assertPublicUrl, fetchDoc } from '../lib/http.mjs';
+
+const realLookup = dns.lookup;
+const realHttpsRequest = https.request;
+
+function fakeResponse(statusCode, headers, text) {
+  return {
+    statusCode,
+    headers,
+    destroy() {},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(text);
+    },
+  };
+}
+
+try {
+  // A public address is allowed.
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  const allowed = await assertPublicUrl('https://public.test/page');
+  assert.equal(allowed.hostname, 'public.test');
+
+  // Private / loopback / link-local / metadata addresses are rejected.
+  for (const address of ['10.0.0.5', '172.16.1.1', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.5']) {
+    dns.lookup = async () => [{ address, family: address.includes('.') ? 4 : 6 }];
+    await assert.rejects(
+      assertPublicUrl('https://private.test/'),
+      (err) => err.code === 'blocked_target',
+      `expected ${address} to be blocked`,
+    );
+  }
+
+  // A literal private IP is blocked without touching DNS.
+  dns.lookup = async () => { throw new Error('lookup must not run for IP literals'); };
+  await assert.rejects(assertPublicUrl('http://127.0.0.1/'), (err) => err.code === 'blocked_target');
+  await assert.rejects(assertPublicUrl('http://[::1]/'), (err) => err.code === 'blocked_target');
+
+  // Rebinding: a resolver that returns a public address first and a private one
+  // afterwards must be consulted exactly once, and the connection must be pinned
+  // to the address that was validated, not to a second resolution.
+  let lookups = 0;
+  dns.lookup = async () => {
+    lookups++;
+    return lookups === 1 ? [{ address: '93.184.216.34', family: 4 }] : [{ address: '127.0.0.1', family: 4 }];
+  };
+  let captured;
+  https.request = (options, cb) => {
+    captured = options;
+    const req = {
+      on() { return req; },
+      end() {
+        queueMicrotask(() => cb(fakeResponse(200, { 'content-type': 'text/plain' }, 'pinned body')));
+      },
+    };
+    return req;
+  };
+  const doc = await fetchDoc('https://rebind.test/hello?x=1', { timeoutMs: 1000 });
+  assert.equal(doc.text, 'pinned body');
+  assert.equal(doc.status, 200);
+  assert.equal(lookups, 1, 'dns.lookup must be called once');
+  assert.equal(captured.servername, 'rebind.test', 'TLS SNI must keep the original hostname');
+  assert.equal(captured.headers.host, 'rebind.test', 'Host header must keep the original hostname');
+  assert.equal(captured.path, '/hello?x=1');
+  const pinned = await new Promise((resolve, reject) => {
+    captured.lookup('rebind.test', { all: true }, (err, addrs) => (err ? reject(err) : resolve(addrs)));
+  });
+  assert.equal(pinned[0].address, '93.184.216.34', 'the pinned lookup must return the validated address');
+  assert.equal(lookups, 1, 'the pinned lookup must not re-resolve');
+
+  // A redirect to a private target is re-validated and rejected.
+  const asked = [];
+  dns.lookup = async (host) => {
+    asked.push(host);
+    return host === 'redirect.test'
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : [{ address: '10.0.0.9', family: 4 }];
+  };
+  https.request = (options, cb) => {
+    const req = {
+      on() { return req; },
+      end() {
+        queueMicrotask(() => cb(fakeResponse(302, { location: 'https://internal.test/secret' }, '')));
+      },
+    };
+    return req;
+  };
+  await assert.rejects(fetchDoc('https://redirect.test/', { timeoutMs: 1000 }), (err) => err.code === 'blocked_target');
+  assert.deepEqual(asked, ['redirect.test', 'internal.test']);
+
+  // Non-2xx bodies still map to the documented error codes.
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  https.request = (options, cb) => {
+    const req = {
+      on() { return req; },
+      end() {
+        queueMicrotask(() => cb(fakeResponse(404, { 'content-type': 'text/plain' }, 'nope')));
+      },
+    };
+    return req;
+  };
+  await assert.rejects(fetchDoc('https://missing.test/', { timeoutMs: 1000 }), (err) => err.code === 'not_found');
+} finally {
+  dns.lookup = realLookup;
+  https.request = realHttpsRequest;
+}
+
+console.log('ssrf ok');
