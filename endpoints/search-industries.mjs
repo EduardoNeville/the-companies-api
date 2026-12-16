@@ -3,7 +3,7 @@ import { ToolError, budget, jsonDoc, slug } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 const SPARQL = 'https://query.wikidata.org/sparql';
-const ATTEMPT_TIMEOUT_MS = 8_000;
+const ATTEMPT_TIMEOUT_MS = 12_000;
 const SIZE_DEFAULT = 10;
 const SIZE_MAX = 50;
 

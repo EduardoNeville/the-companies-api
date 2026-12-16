@@ -7,7 +7,7 @@ import { lruCache, singleFlight } from '../lib/cache.mjs';
 const SPARQL_URL = 'https://query.wikidata.org/sparql';
 const COMPANY_CLASS = 'Q4830453';
 // WDQS under load can take 5-20s for the same query.
-const ATTEMPT_TIMEOUT_MS = 8_000;
+const ATTEMPT_TIMEOUT_MS = 12_000;
 // WDQS mwapi search caps hits per query; this is the whole pageable result set.
 const CANDIDATE_POOL = 100;
 // 10 min: WDQS is slow and asks callers to cache; repeated pages of one search are free.
