@@ -3,8 +3,9 @@ import http from 'node:http';
 import { PROVIDER, ENDPOINTS, HANDLERS } from './handler.mjs';
 import { ToolError } from './lib/http.mjs';
 
-const envPort = Number(process.env.PORT);
-const PORT = Number.isInteger(envPort) && envPort >= 0 ? envPort : 8787;
+const rawPort = process.env.PORT?.trim() ?? '';
+const envPort = Number(rawPort);
+const PORT = rawPort !== '' && Number.isInteger(envPort) && envPort >= 0 ? envPort : 8787;
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY = 64 * 1024;
 // A ToolError's code is an upstream fact; the HTTP status is our mapping of it.
