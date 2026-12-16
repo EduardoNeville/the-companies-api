@@ -1,4 +1,4 @@
-import { fetchDoc, jsonDoc, htmlToText, assertPublicUrl, slug, ToolError } from '../lib/http.mjs';
+import { budget, fetchDoc, jsonDoc, htmlToText, assertPublicUrl, slug, ToolError } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 const JINA = 'https://r.jina.ai/';
@@ -124,10 +124,10 @@ function pagesFromMarkdown(body, siteUrl, domain) {
   return pages;
 }
 
-async function wikipediaSummary(name) {
+async function wikipediaSummary(name, b) {
   // secondary source: a missing or ambiguous article is an empty answer, not an error.
   try {
-    const data = await jsonDoc(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, { timeoutMs: 8000 });
+    const data = await jsonDoc(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, { timeoutMs: b.timeout(3_000) });
     if (!data || data.type === 'disambiguation' || typeof data.extract !== 'string' || !data.extract) return null;
     // Wikipedia redirects loose titles to nearby topics (linear.app -> "Linearity"),
     // so only trust an article whose title starts with the name we looked up.
@@ -143,14 +143,14 @@ async function wikipediaSummary(name) {
   }
 }
 
-async function siteDoc(siteUrl, jinaUrl) {
+async function siteDoc(siteUrl, jinaUrl, b) {
   try {
-    const doc = await fetchDoc(jinaUrl, { accept: 'text/plain', timeoutMs: 20_000, maxBytes: 300_000 });
+    const doc = await fetchDoc(jinaUrl, { accept: 'text/plain', timeoutMs: b.timeout(10_000), maxBytes: 300_000 });
     if (doc.text.includes('Markdown Content:')) return { kind: 'markdown', text: doc.text };
   } catch (err) {
     if (!['rate_limited', 'upstream_error', 'fetch_failure'].includes(err.code)) throw err;
   }
-  const doc = await fetchDoc(siteUrl, { timeoutMs: 15_000, maxBytes: 300_000 });
+  const doc = await fetchDoc(siteUrl, { timeoutMs: b.timeout(5_000), maxBytes: 300_000 });
   return { kind: 'html', text: doc.text };
 }
 
@@ -160,10 +160,11 @@ export default async function handler(input = {}) {
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
   return inflight(domain, async () => {
+    const b = budget();
     const siteUrl = `https://${domain}/`;
     await assertPublicUrl(siteUrl); // keep private targets away from the jina relay too
     const jinaUrl = `${JINA}${siteUrl}`;
-    const doc = await siteDoc(siteUrl, jinaUrl);
+    const doc = await siteDoc(siteUrl, jinaUrl, b);
 
     let title = '';
     let body = doc.text;
@@ -184,7 +185,7 @@ export default async function handler(input = {}) {
     }
 
     const name = titleName(title, domain);
-    const wikipedia = await wikipediaSummary(name);
+    const wikipedia = await wikipediaSummary(name, b);
 
     const result = {
       domain,

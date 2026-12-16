@@ -1,4 +1,4 @@
-import { jsonDoc, slug, ToolError } from '../lib/http.mjs';
+import { budget, jsonDoc, slug, ToolError } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 // The real /v1/companies/search is key-gated for anonymous callers (404 teamNotFound),
@@ -7,7 +7,7 @@ import { lruCache, singleFlight } from '../lib/cache.mjs';
 const SPARQL_URL = 'https://query.wikidata.org/sparql';
 const COMPANY_CLASS = 'Q4830453';
 // WDQS under load can take 5-20s for the same query.
-const TIMEOUT_MS = 25_000;
+const ATTEMPT_TIMEOUT_MS = 8_000;
 // WDQS mwapi search caps hits per query; this is the whole pageable result set.
 const CANDIDATE_POOL = 100;
 // 10 min: WDQS is slow and asks callers to cache; repeated pages of one search are free.
@@ -104,18 +104,18 @@ function buildQuery({ search, hint }) {
 } ORDER BY DESC(?sitelinks) ?item ?industryLabel LIMIT ${CANDIDATE_POOL * 4}`;
 }
 
-async function runSparql(query) {
+async function runSparql(query, b) {
   const url = `${SPARQL_URL}?${new URLSearchParams({ format: 'json', query })}`;
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const doc = await jsonDoc(url, { timeoutMs: TIMEOUT_MS, maxBytes: 1_500_000 });
+      const doc = await jsonDoc(url, { timeoutMs: b.timeout(ATTEMPT_TIMEOUT_MS), maxBytes: 1_500_000 });
       if (!Array.isArray(doc?.results?.bindings)) throw new ToolError('upstream_error', 'Wikidata SPARQL returned an unexpected shape');
       return doc.results.bindings;
     } catch (err) {
       lastError = err;
       // WDQS throttles with 502/429 or just stalls; one retry after ~2s is the documented pace.
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (attempt === 0 && b.remaining() > 2500) await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }
   throw new ToolError('upstream_error', `Wikidata SPARQL failed: ${lastError?.message || 'unknown error'}`);
@@ -172,6 +172,7 @@ export default async function handler(input = {}) {
     throw new ToolError('invalid_input', filters.length ? 'a search term or an equals filter is required' : 'search or query is required');
   }
 
+  const b = budget();
   const cacheKey = JSON.stringify({ search, hint, filters });
   const cached = cache.get(cacheKey);
 
@@ -180,7 +181,7 @@ export default async function handler(input = {}) {
     rows = cached.rows;
   } else {
     rows = await inflight(cacheKey, async () => {
-      const bindings = await runSparql(buildQuery({ search, hint }));
+      const bindings = await runSparql(buildQuery({ search, hint }), b);
 
       // A company can carry several industries/logos: keep one row per domain.
       const byDomain = new Map();

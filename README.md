@@ -39,6 +39,8 @@ Handler output is cached in-process (10 min search, 1 h enrichment/context/
 industries, 6 h email patterns), LRU-bounded and single-flight coalesced. Every
 call works anonymously with a descriptive `OpenoidBot/0.1` User-Agent, a 2 MB
 response cap and an SSRF guard that refuses private and link-local addresses.
+Every handler enforces an 18 s total budget, comfortably under the gateway's 25 s
+backend timeout.
 
 ## Missing versus the paid version
 

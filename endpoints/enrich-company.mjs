@@ -1,7 +1,7 @@
 // Free stand-in for the-companies-api ~enrich_company_from_domain. The paid upstream
 // is key-gated (only a free tier of domains), so the profile is assembled from the
 // two public keyless sources a domain always has: its homepage and RDAP.
-import { fetchDoc, htmlToText, ToolError } from '../lib/http.mjs';
+import { budget, fetchDoc, htmlToText, ToolError } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 // Cached for 1h: company metadata changes daily at most, and a burst of leads for
@@ -18,12 +18,13 @@ export default async function handler(input) {
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.data;
 
   return inflight(domain, async () => {
+    const b = budget();
     const homepageUrl = `https://${domain}/`;
     const rdapUrl = `https://rdap.org/domain/${domain}`;
 
     const [doc, registration] = await Promise.all([
-      fetchDoc(homepageUrl, { accept: 'text/html,application/xhtml+xml', timeoutMs: 15_000, maxBytes: 1_500_000 }),
-      rdapRegistration(rdapUrl),
+      fetchDoc(homepageUrl, { accept: 'text/html,application/xhtml+xml', timeoutMs: b.timeout(15_000), maxBytes: 1_500_000 }),
+      rdapRegistration(rdapUrl, b),
     ]);
 
     const html = doc.text;
@@ -275,10 +276,10 @@ function technologies(html) {
 }
 
 // ---------------------------------------------------------------- RDAP
-async function rdapRegistration(url) {
+async function rdapRegistration(url, b) {
   let json;
   try {
-    const doc = await fetchDoc(url, { accept: 'application/rdap+json', timeoutMs: 12_000, maxBytes: 1_000_000 });
+    const doc = await fetchDoc(url, { accept: 'application/rdap+json', timeoutMs: b.timeout(12_000), maxBytes: 1_000_000 });
     json = JSON.parse(doc.text);
   } catch {
     return null; // not every TLD has RDAP; the profile is still valid without it
