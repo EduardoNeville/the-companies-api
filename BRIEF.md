@@ -54,7 +54,7 @@ None. The `api_key` input field is accepted for catalog compatibility and ignore
 - deploy: push `openoid-gateway` `main` (CI rebuilds both images and runs `docker compose up -d --wait`); recreate the backend after a submodule bump
 
 ## Verification
-- `node test/smoke.mjs` → live origin, prints `7 ok` (~7 s); `node test/cache.mjs` → offline, prints `cache ok`; `node test/ssrf.mjs` → offline, prints `ssrf ok`; `node test/budget.mjs` → offline, prints `budget ok`; `node test/contract.mjs` → offline, prints `contract ok` and exercises the three curl checks below
+- `node test/smoke.mjs` → live origin, prints `7 ok` (~7 s); `node test/cache.mjs` → offline, prints `cache ok`; `node test/ssrf.mjs` → offline, prints `ssrf ok`; `node test/budget.mjs` → offline, prints `budget ok`; `node test/contract.mjs` → offline, prints `contract ok` and covers the `/health`, `/openapi.json` and `/v1/run` error contract of the checks below (live success stays covered by smoke)
 - contract check (after `PORT=8080 node server.mjs`):
   - `curl -s localhost:8080/health` → `{"ok":true,"service":"the-companies-api","endpoints":6}`
   - `curl -s localhost:8080/openapi.json` → OpenAPI document naming all 6 ids
