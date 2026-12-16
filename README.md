@@ -19,6 +19,9 @@ schema so catalog rows keep matching, and is ignored.
 ```sh
 node server.mjs            # listens on 0.0.0.0:8787 by default (PORT and HOST override; container sets 8080)
 node test/cache.mjs        # offline LRU / single-flight check
+node test/ssrf.mjs         # offline SSRF guard check
+node test/budget.mjs       # offline 18 s handler budget check
+node test/contract.mjs     # offline HTTP contract check (spawns server.mjs on an ephemeral port)
 node test/smoke.mjs        # live network, exits 0, prints "7 ok"
 ```
 
