@@ -25,7 +25,7 @@ try {
   assert.equal(allowed.hostname, 'public.test');
 
   // Private / loopback / link-local / metadata addresses are rejected.
-  for (const address of ['10.0.0.5', '172.16.1.1', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.5', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '64:ff9b::7f00:1', '2002:7f00:1::', 'ff02::1', 'fec0::1', 'febf::1', 'fc00::1', 'fd12::1']) {
+  for (const address of ['10.0.0.5', '172.16.1.1', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.5', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '::c0a8:101', '::ffff:a00:5', '64:ff9b::7f00:1', '64:ff9b::a00:5', '2002:7f00:1::', 'ff02::1', 'fec0::1', 'febf::1', 'fc00::1', 'fd12::1']) {
     dns.lookup = async () => [{ address, family: address.includes('.') ? 4 : 6 }];
     await assert.rejects(
       assertPublicUrl('https://private.test/'),
@@ -40,6 +40,8 @@ try {
   await assert.rejects(assertPublicUrl('http://[::1]/'), (err) => err.code === 'blocked_target');
   await assert.rejects(assertPublicUrl('http://[::ffff:127.0.0.1]/'), (err) => err.code === 'blocked_target');
   await assert.rejects(assertPublicUrl('http://[::ffff:a9fe:a9fe]/'), (err) => err.code === 'blocked_target');
+  await assert.rejects(assertPublicUrl('http://[::c0a8:101]/'), (err) => err.code === 'blocked_target');
+  await assert.rejects(assertPublicUrl('http://[64:ff9b::a00:5]/'), (err) => err.code === 'blocked_target');
 
   // A public IPv6 literal is allowed without touching DNS.
   const pub = await assertPublicUrl('http://[2606:4700:4700::1111]/');
