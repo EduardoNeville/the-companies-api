@@ -103,6 +103,42 @@ try {
     return req;
   };
   await assert.rejects(fetchDoc('https://missing.test/', { timeoutMs: 1000 }), (err) => err.code === 'not_found');
+
+  // An upstream HTML error page must never be quoted in the ToolError.
+  const stubFetch = (statusCode, headers, text) => {
+    https.request = (options, cb) => {
+      const req = {
+        on() { return req; },
+        end() {
+          queueMicrotask(() => cb(fakeResponse(statusCode, headers, text)));
+        },
+      };
+      return req;
+    };
+  };
+  stubFetch(500, { 'content-type': 'text/html' }, '<html><body>secret upstream <b>page</b></body></html>');
+  await assert.rejects(fetchDoc('https://err.test/', { timeoutMs: 1000 }), (err) => {
+    const details = JSON.stringify(err.details ?? {});
+    assert.equal(err.code, 'upstream_error');
+    assert.ok(!err.message.includes('<') && !details.includes('<'), 'no markup in the error');
+    assert.ok(!err.message.includes('secret upstream') && !details.includes('secret upstream'));
+    assert.ok(!/<html/i.test(err.message) && !/<html/i.test(details));
+    return true;
+  });
+
+  // Plain-text upstream diagnostics are still preserved.
+  stubFetch(502, { 'content-type': 'text/plain' }, 'bad gateway');
+  await assert.rejects(
+    fetchDoc('https://gateway.test/', { timeoutMs: 1000 }),
+    (err) => err.message.includes('bad gateway'),
+  );
+
+  // Markup without an HTML content-type is dropped too.
+  stubFetch(500, { 'content-type': 'text/plain' }, '<html>oops</html>');
+  await assert.rejects(
+    fetchDoc('https://sneaky.test/', { timeoutMs: 1000 }),
+    (err) => !err.message.includes('<') && !JSON.stringify(err.details ?? {}).includes('<'),
+  );
 } finally {
   dns.lookup = realLookup;
   https.request = realHttpsRequest;
