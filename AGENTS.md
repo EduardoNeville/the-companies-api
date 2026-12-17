@@ -11,6 +11,9 @@ Human quickstart: `README.md`.
 node --check handler.mjs
 node --check server.mjs
 node test/cache.mjs       # offline LRU/single-flight check, prints "cache ok"
+node test/ssrf.mjs        # offline SSRF guard check, prints "ssrf ok"
+node test/budget.mjs      # offline 18 s handler budget check, prints "budget ok"
+node test/contract.mjs    # offline HTTP contract check, prints "contract ok"
 node test/smoke.mjs       # live network, exits 0, prints "7 ok"
 ```
 
@@ -49,6 +52,8 @@ Contract check: start the server (`PORT=8080 node server.mjs`) and hit
 
 ## Done means
 
-`node --check handler.mjs` and `node --check server.mjs` pass, `node test/cache.mjs`
-and `node test/smoke.mjs` exit 0, `/health` + `/openapi.json` + one `/v1/run`
-check pass, and the commit is clean on `master`.
+`node --check` on changed files passes, the offline suites (`node test/cache.mjs`,
+`node test/ssrf.mjs`, `node test/budget.mjs`, `node test/contract.mjs`) and
+`node test/smoke.mjs` exit 0, the `/health` + `/openapi.json` + one `/v1/run`
+check passes (now also covered offline by `node test/contract.mjs`), and the
+commit is clean on `master`.
