@@ -1,8 +1,9 @@
 // Industries come from the Wikidata class "industry" (Q268592); company counts use P452.
-import { ToolError, jsonDoc, slug } from '../lib/http.mjs';
+import { ToolError, budget, jsonDoc, slug } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 const SPARQL = 'https://query.wikidata.org/sparql';
+const ATTEMPT_TIMEOUT_MS = 12_000;
 const SIZE_DEFAULT = 10;
 const SIZE_MAX = 50;
 
@@ -17,13 +18,13 @@ function sparqlUrl(query) {
   return `${SPARQL}?format=json&query=${encodeURIComponent(query)}`;
 }
 
-async function sparql(query) {
-  const run = () => jsonDoc(sparqlUrl(query), { timeoutMs: 30_000 });
+async function sparql(query, b) {
+  const run = () => jsonDoc(sparqlUrl(query), { timeoutMs: b.timeout(ATTEMPT_TIMEOUT_MS) });
   try {
     return await run();
   } catch (err) {
     if (!['upstream_error', 'rate_limited', 'fetch_failure'].includes(err.code)) throw err;
-    await new Promise((r) => setTimeout(r, 2000));
+    if (b.remaining() > 2500) await new Promise((r) => setTimeout(r, 2000));
     return run().catch((e) => {
       throw new ToolError('upstream_error', `Wikidata SPARQL unavailable: ${e.message}`);
     });
@@ -32,11 +33,11 @@ async function sparql(query) {
 
 // Counts share one aggregate query per page; if WDQS cannot answer, counts stay null
 // rather than guessed.
-async function countsFor(qids) {
+async function countsFor(qids, b) {
   const values = qids.map((q) => `wd:${q}`).join(' ');
   const query = `SELECT ?ind (COUNT(DISTINCT ?c) AS ?count) WHERE { VALUES ?ind { ${values} } ?c wdt:P452 ?ind } GROUP BY ?ind`;
   try {
-    const data = await sparql(query);
+    const data = await sparql(query, b);
     const counts = new Map();
     for (const row of data.results?.bindings ?? []) {
       const qid = String(row.ind?.value ?? '').split('/').pop();
@@ -49,6 +50,7 @@ async function countsFor(qids) {
 }
 
 export default async function handler(input = {}) {
+  const b = budget();
   const rawSearch = input.search ?? '';
   if (typeof rawSearch !== 'string') throw new ToolError('invalid_input', 'search must be a string');
   const search = rawSearch.trim().slice(0, 100);
@@ -67,7 +69,7 @@ export default async function handler(input = {}) {
     const filter = search ? ` FILTER(CONTAINS(LCASE(?label), ${JSON.stringify(search.toLowerCase())}))` : '';
     const query = `SELECT ?ind ?label WHERE { ?ind wdt:P31 wd:Q268592 ; rdfs:label ?label . FILTER(LANG(?label) = "en")${filter} } ORDER BY ?label LIMIT ${size + 1} OFFSET ${offset}`;
 
-    const data = await sparql(query);
+    const data = await sparql(query, b);
 
     const rows = data.results?.bindings ?? [];
     const hasMore = rows.length > size;
@@ -76,7 +78,7 @@ export default async function handler(input = {}) {
       label: String(row.label?.value ?? ''),
     })).filter((r) => r.qid && r.label);
 
-    const counts = pageRows.length ? await countsFor(pageRows.map((r) => r.qid)) : new Map();
+    const counts = pageRows.length ? await countsFor(pageRows.map((r) => r.qid), b) : new Map();
     const value = {
       results: pageRows.map((r) => ({ label: r.label, slug: slug(r.label), count: counts ? counts.get(r.qid) ?? 0 : null })),
       page,

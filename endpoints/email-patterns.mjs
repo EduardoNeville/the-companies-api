@@ -1,4 +1,4 @@
-import { jsonDoc, ToolError } from '../lib/http.mjs';
+import { budget, jsonDoc, ToolError } from '../lib/http.mjs';
 import { lruCache, singleFlight } from '../lib/cache.mjs';
 
 const ORIGIN = 'https://api.thecompaniesapi.com/v1/companies';
@@ -48,10 +48,10 @@ function mailProviderFromMx(mx) {
 
 const FALLBACK_CODES = new Set(['not_found', 'upstream_forbidden', 'upstream_error', 'upstream_invalid']);
 
-async function originPatterns(domain) {
+async function originPatterns(domain, b) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const body = await jsonDoc(`${ORIGIN}/${encodeURIComponent(domain)}/email-patterns`, { timeoutMs: 10_000 });
+      const body = await jsonDoc(`${ORIGIN}/${encodeURIComponent(domain)}/email-patterns`, { timeoutMs: b.timeout(6_000) });
       if (!Array.isArray(body)) return null;
       return body
         .filter((p) => p && typeof p.pattern === 'string' && typeof p.usagePercentage === 'number')
@@ -66,8 +66,8 @@ async function originPatterns(domain) {
   return null;
 }
 
-async function mxHosts(domain) {
-  const data = await jsonDoc(`${DOH}?name=${encodeURIComponent(domain)}&type=MX`, { accept: 'application/dns-json', timeoutMs: 10_000 });
+async function mxHosts(domain, b) {
+  const data = await jsonDoc(`${DOH}?name=${encodeURIComponent(domain)}&type=MX`, { accept: 'application/dns-json', timeoutMs: b.timeout(6_000) });
   if (!Array.isArray(data?.Answer)) return [];
   return data.Answer
     .filter((a) => a?.type === 15 && typeof a.data === 'string')
@@ -82,8 +82,9 @@ export default async function handler(input = {}) {
   if (hit && hit.expires > Date.now()) return hit.value;
 
   return inflight(domain, async () => {
-    const patterns = await originPatterns(domain);
-    const mx = await mxHosts(domain);
+    const b = budget();
+    const patterns = await originPatterns(domain, b);
+    const mx = await mxHosts(domain, b);
     const value = {
       domain,
       patterns: patterns ?? [],

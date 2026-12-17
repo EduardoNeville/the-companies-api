@@ -1,4 +1,4 @@
-import { jsonDoc, ToolError } from '../lib/http.mjs';
+import { budget, jsonDoc, ToolError } from '../lib/http.mjs';
 
 // Verified keyless: api.thecompaniesapi.com answers this route anonymously.
 const COUNT_URL = 'https://api.thecompaniesapi.com/v1/companies/count';
@@ -54,9 +54,10 @@ function parseFilters(raw) {
 }
 
 export default async function handler(input = {}) {
+  const b = budget();
   const filters = parseFilters(input.query);
   const url = `${COUNT_URL}?query=${encodeURIComponent(JSON.stringify(filters))}`;
-  const data = await jsonDoc(url, { timeoutMs: 15_000 });
+  const data = await jsonDoc(url, { timeoutMs: b.timeout(15_000) });
   if (!Number.isInteger(data?.count)) throw new ToolError('upstream_invalid', 'upstream did not return an integer count');
   return { count: data.count };
 }
